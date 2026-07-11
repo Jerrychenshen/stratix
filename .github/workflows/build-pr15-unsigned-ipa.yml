@@ -1,0 +1,68 @@
+name: Build PR15 Unsigned tvOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/build-pr15-unsigned-ipa.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build-pr15-unsigned-ipa:
+    name: Build PR15 unsigned IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout Stratix PR15 source
+        uses: actions/checkout@v4
+        with:
+          repository: nafields/stratix
+          ref: feature/ios-skills-router-ui-99d0d7
+          path: stratix
+
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Print tool versions
+        working-directory: stratix
+        run: |
+          xcodebuild -version
+          swift --version
+          git rev-parse HEAD
+
+      - name: Build unsigned tvOS app from PR15
+        working-directory: stratix
+        run: |
+          set -euo pipefail
+
+          DERIVED_DATA="$RUNNER_TEMP/stratix_pr15_unsigned_build"
+          SPM_CACHE="$RUNNER_TEMP/stratix_pr15_unsigned_spm"
+
+          xcodebuild             -workspace Stratix.xcworkspace             -scheme Stratix-Debug             -configuration Release             -sdk appletvos             -destination 'generic/platform=tvOS'             -derivedDataPath "$DERIVED_DATA"             -clonedSourcePackagesDirPath "$SPM_CACHE"             CODE_SIGNING_ALLOWED=NO             CODE_SIGNING_REQUIRED=NO             CODE_SIGN_IDENTITY=""             build
+
+          APP_PATH="$DERIVED_DATA/Build/Products/Release-appletvos/Stratix.app"
+          if [[ ! -d "$APP_PATH" ]]; then
+            echo "Stratix.app was not found at $APP_PATH"
+            find "$DERIVED_DATA/Build/Products" -maxdepth 3 -print || true
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/"
+
+          cd "$RUNNER_TEMP/ipa"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/Stratix-pr15-focus-fix-unsigned-tvos.ipa" Payload
+
+      - name: Upload PR15 unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stratix-pr15-focus-fix-unsigned-tvos-ipa
+          path: Stratix-pr15-focus-fix-unsigned-tvos.ipa
+          if-no-files-found: error
+          retention-days: 7
